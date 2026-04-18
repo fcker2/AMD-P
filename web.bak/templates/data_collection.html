@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+
+{% block title %}数据采集与预处理 - 碳交易价格预测系统{% endblock %}
+
+{% block content %}
+<h2 class="mb-4"><i class="bi bi-database"></i> 数据采集与预处理</h2>
+
+<div class="row">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-cloud-download"></i> 从网络爬取数据
+            </div>
+            <div class="card-body">
+                <p>从各碳交易所官网爬取最新的碳交易价格数据。</p>
+                <p><strong>支持城市：</strong>上海、广东、湖北、重庆</p>
+                <p><strong>数据来源：</strong>各碳交易所官网、Wind、东方财富等</p>
+                <button class="btn btn-primary" onclick="crawlData()">
+                    <i class="bi bi-play"></i> 开始爬取数据
+                </button>
+                <div id="crawlStatus" class="mt-3" style="display: none;">
+                    <div class="alert alert-info">
+                        <i class="bi bi-info-circle"></i> <span id="crawlMessage">正在爬取数据...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-folder2-open"></i> 导入本地数据
+            </div>
+            <div class="card-body">
+                <p>从本地文件导入已有的碳交易价格数据。</p>
+                <p><strong>支持格式：</strong>CSV</p>
+                <p><strong>数据列要求：</strong>date, GDEA_收盘价，HBEA_收盘价，GDEA_成交量，HBEA_成交量</p>
+                
+                <div class="mb-3">
+                    <label for="dataFolderPath" class="form-label">数据文件夹路径</label>
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="dataFolderPath" 
+                               placeholder="例如：D:\data\carbon" value="data">
+                        <button class="btn btn-outline-secondary" type="button" onclick="browseFolder()">
+                            <i class="bi bi-folder2-open"></i> 浏览
+                        </button>
+                    </div>
+                    <small class="text-muted">支持绝对路径和相对路径</small>
+                </div>
+                
+                <div class="mb-3">
+                    <label for="dataFileSelect" class="form-label">选择数据文件</label>
+                    <select class="form-select" id="dataFileSelect">
+                        <option value="">-- 请先选择文件夹 --</option>
+                    </select>
+                    <small class="text-muted">自动检测文件夹中的 CSV 文件</small>
+                </div>
+                
+                <button class="btn btn-primary" onclick="processData()">
+                    <i class="bi bi-play"></i> 处理选中的数据
+                </button>
+                <div id="processStatus" class="mt-3" style="display: none;">
+                    <div class="alert alert-info">
+                        <i class="bi bi-info-circle"></i> <span id="processMessage">正在处理数据...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-table"></i> 数据预览
+            </div>
+            <div class="card-body">
+                <div class="alert alert-warning">
+                    <i class="bi bi-exclamation-triangle"></i> 请先导入或处理数据后查看预览
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// 页面加载时自动扫描默认路径
+document.addEventListener('DOMContentLoaded', function() {
+    scanFolder('data');
+});
+
+// 浏览文件夹
+function browseFolder() {
+    // 简单实现：提示用户输入路径
+    const currentPath = document.getElementById('dataFolderPath').value;
+    const newPath = prompt('请输入数据文件夹路径:', currentPath);
+    if (newPath && newPath !== currentPath) {
+        document.getElementById('dataFolderPath').value = newPath;
+        scanFolder(newPath);
+    }
+}
+
+// 扫描文件夹中的 CSV 文件
+function scanFolder(folderPath) {
+    fetch('/api/scan_folder', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ folder_path: folderPath })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            const select = document.getElementById('dataFileSelect');
+            select.innerHTML = '';
+            if (data.files && data.files.length > 0) {
+                data.files.forEach(file => {
+                    const option = document.createElement('option');
+                    option.value = file;
+                    option.textContent = file;
+                    select.appendChild(option);
+                });
+            } else {
+                select.innerHTML = '<option value="">-- 未找到 CSV 文件 --</option>';
+            }
+        } else {
+            console.error('扫描失败:', data.message);
+        }
+    })
+    .catch(error => {
+        console.error('扫描失败:', error);
+    });
+}
+
+// 监听路径变化
+document.getElementById('dataFolderPath').addEventListener('change', function() {
+    scanFolder(this.value);
+});
+function crawlData() {
+    document.getElementById('crawlStatus').style.display = 'block';
+    document.getElementById('crawlMessage').textContent = '正在爬取数据...';
+    
+    fetch('/api/crawl_data', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            document.getElementById('crawlMessage').textContent = data.message;
+            document.querySelector('#crawlStatus .alert').className = 'alert alert-success';
+        } else {
+            document.getElementById('crawlMessage').textContent = '爬取失败：' + data.message;
+            document.querySelector('#crawlStatus .alert').className = 'alert alert-danger';
+        }
+    })
+    .catch(error => {
+        document.getElementById('crawlMessage').textContent = '爬取失败：' + error;
+        document.querySelector('#crawlStatus .alert').className = 'alert alert-danger';
+    });
+}
+
+function processData() {
+    const folderPath = document.getElementById('dataFolderPath').value;
+    const selectedFile = document.getElementById('dataFileSelect').value;
+    
+    if (!selectedFile) {
+        alert('请先选择数据文件');
+        return;
+    }
+    
+    document.getElementById('processStatus').style.display = 'block';
+    document.getElementById('processMessage').textContent = '正在处理数据...';
+    
+    fetch('/api/process_data', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            folder_path: folderPath,
+            file_name: selectedFile
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            document.getElementById('processMessage').textContent = data.message;
+            document.querySelector('#processStatus .alert').className = 'alert alert-success';
+        } else {
+            document.getElementById('processMessage').textContent = '处理失败：' + data.message;
+            document.querySelector('#processStatus .alert').className = 'alert alert-danger';
+        }
+    })
+    .catch(error => {
+        document.getElementById('processMessage').textContent = '处理失败：' + error;
+        document.querySelector('#processStatus .alert').className = 'alert alert-danger';
+    });
+}
+</script>
+{% endblock %}

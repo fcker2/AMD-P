@@ -34,14 +34,22 @@ class CustomDataLoader:
         else:
             df_raw = pd.read_csv(self.data)
 
-        # S: univariate-univariate, M: multivariate-multivariate, MS:
+        # S: univariate-univariate, M: multivariate-multivariate, MS: 
         # multivariate-univariate
         if self.data.stem.startswith('solar'):
             df = df_raw
         elif self.data.stem.startswith('PEMS'):
             df = df_raw
+        elif self.data.stem.startswith('carbon'):
+            # 处理碳交易数据
+            df = df_raw.set_index('date')
+            # 确保日期索引正确
+            df.index = pd.to_datetime(df.index)
+            # 按日期排序
+            df = df.sort_index()
         else:
             df = df_raw.set_index('date')
+        
         if self.feature_type == 'S':
             df = df[[self.target]]
         elif self.feature_type == 'MS':
@@ -62,10 +70,16 @@ class CustomDataLoader:
             train_end = int(n * 0.6)
             val_end = n - int(n * 0.2)
             test_end = n
+        elif self.data.stem.startswith('carbon'):
+            # 碳交易数据的分割
+            train_end = int(n * 0.7)
+            val_end = n - int(n * 0.15)
+            test_end = n
         else:
             train_end = int(n * 0.7)
             val_end = n - int(n * 0.2)
             test_end = n
+        
         train_df = df[:train_end]
         val_df = df[train_end - self.seq_len: val_end]
         test_df = df[val_end - self.seq_len: test_end]

@@ -1,0 +1,314 @@
+{% extends "base.html" %}
+
+{% block title %}预测结果查询 - 碳交易价格预测系统{% endblock %}
+
+{% block content %}
+<h2 class="mb-4"><i class="bi bi-bar-chart-line"></i> 预测结果查询</h2>
+
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-funnel"></i> 筛选条件
+            </div>
+            <div class="card-body">
+                <form id="filterForm">
+                    <div class="mb-3">
+                        <label for="filter_city" class="form-label">选择城市</label>
+                        <select class="form-select" id="filter_city">
+                            {% for city in cities %}
+                            <option value="{{ city }}">{{ city|upper }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="filter_model" class="form-label">选择模型</label>
+                        <select class="form-select" id="filter_model">
+                            {% for model in model_types %}
+                            <option value="{{ model }}">{{ model|upper }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    
+                    <button type="button" class="btn btn-primary" onclick="loadPredictionChart()">
+                        <i class="bi bi-search"></i> 查询
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-graph-up"></i> 预测结果对比
+            </div>
+            <div class="card-body">
+                <canvas id="predictionChart" height="100"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-table"></i> 评估指标对比
+            </div>
+            <div class="card-body">
+                <ul class="nav nav-tabs" id="metricsTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="all-tab" data-bs-toggle="tab" data-bs-target="#all" type="button">
+                            全部城市
+                        </button>
+                    </li>
+                    {% for city in cities %}
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="{{ city }}-tab" data-bs-toggle="tab" data-bs-target="#{{ city }}" type="button">
+                            {{ city|upper }}
+                        </button>
+                    </li>
+                    {% endfor %}
+                </ul>
+                
+                <div class="tab-content mt-3" id="metricsTabsContent">
+                    <div class="tab-pane fade show active" id="all" role="tabpanel">
+                        <div class="table-responsive">
+                            <table class="table table-striped table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>城市</th>
+                                        <th>模型</th>
+                                        <th>MAE</th>
+                                        <th>RMSE</th>
+                                        <th>MAPE (%)</th>
+                                        <th>R²</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="allMetricsTable">
+                                    <tr>
+                                        <td colspan="6" class="text-center">加载中...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    
+                    {% for city in cities %}
+                    <div class="tab-pane fade" id="{{ city }}" role="tabpanel">
+                        <div class="table-responsive">
+                            <table class="table table-striped table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>模型</th>
+                                        <th>MAE</th>
+                                        <th>RMSE</th>
+                                        <th>MAPE (%)</th>
+                                        <th>R²</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="{{ city }}MetricsTable">
+                                    <tr>
+                                        <td colspan="5" class="text-center">加载中...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let predictionChart = null;
+
+// 页面加载时获取评估结果
+document.addEventListener('DOMContentLoaded', function() {
+    loadEvaluationResults();
+});
+
+function loadEvaluationResults() {
+    fetch('/api/get_evaluation_results')
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            updateMetricsTable(data.data);
+        } else {
+            alert('获取评估结果失败：' + data.message);
+        }
+    })
+    .catch(error => {
+        console.error('获取评估结果失败:', error);
+        alert('获取评估结果失败');
+    });
+}
+
+function updateMetricsTable(results) {
+    // 更新全部城市表格
+    const allTableBody = document.getElementById('allMetricsTable');
+    allTableBody.innerHTML = '';
+    
+    results.forEach(result => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+            <td>${result.city.toUpperCase()}</td>
+            <td>${result.model.toUpperCase()}</td>
+            <td>${result.MAE.toFixed(4)}</td>
+            <td>${result.RMSE.toFixed(4)}</td>
+            <td>${result.MAPE.toFixed(2)}</td>
+            <td>${result.R2.toFixed(4)}</td>
+        `;
+        allTableBody.appendChild(row);
+    });
+    
+    // 更新各个城市表格
+    const cities = ['hubei', 'guangdong'];
+    cities.forEach(city => {
+        const tableBody = document.getElementById(city + 'MetricsTable');
+        if (tableBody) {
+            tableBody.innerHTML = '';
+            
+            const cityResults = results.filter(r => r.city === city);
+            cityResults.forEach(result => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${result.model.toUpperCase()}</td>
+                    <td>${result.MAE.toFixed(4)}</td>
+                    <td>${result.RMSE.toFixed(4)}</td>
+                    <td>${result.MAPE.toFixed(2)}</td>
+                    <td>${result.R2.toFixed(4)}</td>
+                `;
+                tableBody.appendChild(row);
+            });
+        }
+    });
+}
+
+function loadPredictionChart() {
+    const city = document.getElementById('filter_city').value;
+    const model_type = document.getElementById('filter_model').value;
+    
+    fetch('/api/get_prediction_data', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            city: city,
+            model: model_type
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            updateChart(data.data, city, model_type);
+        } else {
+            alert('获取预测数据失败：' + data.message);
+        }
+    })
+    .catch(error => {
+        console.error('获取预测数据失败:', error);
+        alert('获取预测数据失败');
+    });
+}
+
+function updateChart(chartData, city, model_type) {
+    const ctx = document.getElementById('predictionChart').getContext('2d');
+    
+    if (predictionChart) {
+        predictionChart.destroy();
+    }
+    
+    // 显示评估指标
+    const metricsHtml = `
+        <div class="row mt-2 text-center">
+            <div class="col">
+                <span class="badge bg-primary">MAE: ${chartData.metrics.mae.toFixed(4)}</span>
+                <span class="badge bg-success">RMSE: ${chartData.metrics.rmse.toFixed(4)}</span>
+                <span class="badge bg-info">MAPE: ${chartData.metrics.mape.toFixed(2)}%</span>
+                <span class="badge bg-warning">R²: ${chartData.metrics.r2.toFixed(4)}</span>
+            </div>
+        </div>
+        <div class="row mt-1 text-center">
+            <div class="col">
+                <small class="text-muted">样本数量: ${chartData.sampleCount}</small>
+            </div>
+        </div>
+    `;
+    
+    // 在 canvas 后面插入指标
+    const canvasContainer = document.getElementById('predictionChart').parentElement;
+    // 移除旧的指标显示
+    const oldMetrics = canvasContainer.querySelector('.metrics-display');
+    if (oldMetrics) oldMetrics.remove();
+    
+    const metricsDiv = document.createElement('div');
+    metricsDiv.className = 'metrics-display';
+    metricsDiv.innerHTML = metricsHtml;
+    canvasContainer.appendChild(metricsDiv);
+    
+    predictionChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: chartData.dates,
+            datasets: [
+                {
+                    label: '实际值',
+                    data: chartData.actuals,
+                    borderColor: 'rgb(75, 192, 192)',
+                    backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                    tension: 0.1
+                },
+                {
+                    label: '预测值',
+                    data: chartData.predictions,
+                    borderColor: 'rgb(255, 99, 132)',
+                    backgroundColor: 'rgba(255, 99, 132, 0.2)',
+                    tension: 0.1
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+                title: {
+                    display: true,
+                    text: `${city.toUpperCase()} - ${model_type.toUpperCase()} 预测结果对比`,
+                    font: {
+                        size: 16
+                    }
+                },
+                legend: {
+                    display: true,
+                    position: 'top'
+                }
+            },
+            scales: {
+                x: {
+                    display: true,
+                    title: {
+                        display: true,
+                        text: '预测天数'
+                    }
+                },
+                y: {
+                    display: true,
+                    title: {
+                        display: true,
+                        text: '碳交易价格'
+                    }
+                }
+            }
+        }
+    });
+}
+</script>
+{% endblock %}

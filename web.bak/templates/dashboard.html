@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}控制面板 - 碳交易价格预测系统{% endblock %}
+
+{% block content %}
+<h2 class="mb-4"><i class="bi bi-speedometer2"></i> 控制面板</h2>
+
+<div class="row">
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <h3>2</h3>
+            <p>支持城市</p>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <h3>1</h3>
+            <p>深度学习模型</p>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <h3>AMD</h3>
+            <p>模型类型</p>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <h3>7 天</h3>
+            <p>预测周期</p>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-info-circle"></i> 系统简介
+            </div>
+            <div class="card-body">
+                <p>碳交易价格预测系统基于深度学习技术，能够对广东、湖北两个城市的碳交易价格进行预测。</p>
+                <p>系统提供以下主要功能：</p>
+                <ul>
+                    <li><strong>数据采集与预处理：</strong>支持从本地导入历史碳交易价格数据，提供数据清洗、缺失值处理等功能</li>
+                    <li><strong>模型构建与训练：</strong>使用 PyTorch 框架搭建 AMD（自适应混合动态专家）深度学习模型</li>
+                    <li><strong>预测结果查询：</strong>展示历史价格走势与模型预测结果的对比图，提供多种评估指标</li>
+                    <li><strong>系统管理：</strong>用户登录/注册功能，查看历史识别记录</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-lightning-charge"></i> 快速开始
+            </div>
+            <div class="card-body">
+                <ol>
+                    <li>进入<strong>数据采集与预处理</strong>页面，导入或爬取碳交易数据</li>
+                    <li>进入<strong>模型训练</strong>页面，选择模型和城市开始训练</li>
+                    <li>训练完成后，进入<strong>预测结果查询</strong>页面查看预测效果</li>
+                    <li>在<strong>历史记录</strong>中查看之前的训练和预测记录</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-patch-check"></i> 系统状态
+            </div>
+            <div class="card-body">
+                <p><i class="bi bi-check-circle text-success"></i> 系统运行正常</p>
+                <p><i class="bi bi-hdd"></i> 数据目录：已就绪</p>
+                <p><i class="bi bi-cpu"></i> 模型目录：已就绪</p>
+                <p><i class="bi bi-graph-up"></i> 评估报告：已生成</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

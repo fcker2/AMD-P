@@ -1,0 +1,279 @@
+{% extends "base.html" %}
+
+{% block title %}模型训练 - 碳交易价格预测系统{% endblock %}
+
+{% block content %}
+<h2 class="mb-4"><i class="bi bi-cpu"></i> 模型训练</h2>
+
+<div class="row">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-sliders"></i> 训练参数设置
+            </div>
+            <div class="card-body">
+                <form id="trainingForm">
+                    <div class="mb-3">
+                        <label for="city" class="form-label">选择城市</label>
+                        <select class="form-select" id="city" required>
+                            {% for city in cities %}
+                            <option value="{{ city }}">{{ city|upper }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="model_type" class="form-label">选择模型</label>
+                        <select class="form-select" id="model_type" required>
+                            {% for model in model_types %}
+                            <option value="{{ model }}">{{ model|upper }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="epochs" class="form-label">训练轮数 (Epochs)</label>
+                        <input type="number" class="form-control" id="epochs" value="50" min="1" max="200">
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary" id="startTrainingBtn">
+                        <i class="bi bi-play"></i> 开始训练
+                    </button>
+                    <button type="button" class="btn btn-danger" id="stopTrainingBtn" style="display: none;">
+                        <i class="bi bi-stop"></i> 停止训练
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-activity"></i> 训练状态
+            </div>
+            <div class="card-body">
+                <div id="trainingInfo" style="display: none;">
+                    <p><strong>当前模型：</strong><span id="currentModel"></span></p>
+                    <p><strong>训练城市：</strong><span id="currentCity"></span></p>
+                    <div class="mb-3">
+                        <label class="form-label">训练进度</label>
+                        <div class="progress">
+                            <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated" 
+                                 role="progressbar" style="width: 0%">0%</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="noTrainingInfo">
+                    <div class="alert alert-secondary">
+                        <i class="bi bi-info-circle"></i> 当前没有正在进行的训练任务
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card mt-3">
+            <div class="card-header">
+                <i class="bi bi-terminal"></i> 训练日志
+            </div>
+            <div class="card-body">
+                <div id="logWindow" class="log-window">
+                    <div>等待训练开始...</div>
+                </div>
+                <button class="btn btn-sm btn-secondary mt-2" onclick="clearLogs()">
+                    <i class="bi bi-trash"></i> 清空日志
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-info-circle"></i> 模型说明
+            </div>
+            <div class="card-body">
+                <div class="accordion" id="modelAccordion">
+                    <div class="accordion-item">
+                        <h2 class="accordion-header">
+                            <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#lstmInfo">
+                                LSTM (长短期记忆网络)
+                            </button>
+                        </h2>
+                        <div id="lstmInfo" class="accordion-collapse collapse show" data-bs-parent="#modelAccordion">
+                            <div class="accordion-body">
+                                LSTM 是一种特殊的循环神经网络（RNN），能够学习长期依赖关系。适用于时间序列预测任务。
+                            </div>
+                        </div>
+                    </div>
+                    <div class="accordion-item">
+                        <h2 class="accordion-header">
+                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#gruInfo">
+                                GRU (门控循环单元)
+                            </button>
+                        </h2>
+                        <div id="gruInfo" class="accordion-collapse collapse" data-bs-parent="#modelAccordion">
+                            <div class="accordion-body">
+                                GRU 是 LSTM 的简化版本，参数更少，训练速度更快，但性能与 LSTM 相当。
+                            </div>
+                        </div>
+                    </div>
+                    <div class="accordion-item">
+                        <h2 class="accordion-header">
+                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#transformerInfo">
+                                Transformer
+                            </button>
+                        </h2>
+                        <div id="transformerInfo" class="accordion-collapse collapse" data-bs-parent="#modelAccordion">
+                            <div class="accordion-body">
+                                Transformer 基于自注意力机制，能够并行处理序列数据，在长序列预测中表现出色。
+                            </div>
+                        </div>
+                    </div>
+                    <div class="accordion-item">
+                        <h2 class="accordion-header">
+                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#amdInfo">
+                                AMD (自适应混合动态专家模型)
+                            </button>
+                        </h2>
+                        <div id="amdInfo" class="accordion-collapse collapse" data-bs-parent="#modelAccordion">
+                            <div class="accordion-body">
+                                AMD 模型结合了多种专家网络的优点，能够自适应地调整模型结构，在不同场景下都能取得良好的预测效果。
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let trainingStatusCheck = null;
+let isTraining = false;
+
+document.getElementById('trainingForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    startTraining();
+});
+
+document.getElementById('stopTrainingBtn').addEventListener('click', function() {
+    stopTraining();
+});
+
+function startTraining() {
+    const city = document.getElementById('city').value;
+    const model_type = document.getElementById('model_type').value;
+    const epochs = document.getElementById('epochs').value;
+    
+    document.getElementById('startTrainingBtn').disabled = true;
+    document.getElementById('stopTrainingBtn').style.display = 'inline-block';
+    
+    fetch('/api/train_model', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            city: city,
+            model_type: model_type,
+            epochs: epochs
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            addLog('训练已启动：' + data.message);
+            isTraining = true;
+            checkTrainingStatus();
+        } else {
+            addLog('启动训练失败：' + data.message);
+            document.getElementById('startTrainingBtn').disabled = false;
+            document.getElementById('stopTrainingBtn').style.display = 'none';
+        }
+    })
+    .catch(error => {
+        addLog('启动训练失败：' + error);
+        document.getElementById('startTrainingBtn').disabled = false;
+        document.getElementById('stopTrainingBtn').style.display = 'none';
+    });
+}
+
+function stopTraining() {
+    fetch('/api/stop_training', {
+        method: 'POST'
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success || !data.success) {
+            addLog('正在停止训练...');
+        }
+    })
+    .catch(error => {
+        console.error('停止训练失败:', error);
+        addLog('停止训练失败: ' + error);
+    });
+}
+
+function checkTrainingStatus() {
+    trainingStatusCheck = setInterval(function() {
+        fetch('/api/training_status')
+        .then(response => response.json())
+        .then(data => {
+            updateTrainingStatus(data);
+            
+            if (!data.is_training && isTraining) {
+                // 训练结束
+                clearInterval(trainingStatusCheck);
+                isTraining = false;
+                document.getElementById('startTrainingBtn').disabled = false;
+                document.getElementById('stopTrainingBtn').style.display = 'none';
+                addLog('训练完成！');
+            }
+        })
+        .catch(error => {
+            console.error('获取训练状态失败:', error);
+        });
+    }, 1000); // 每秒检查一次
+}
+
+function updateTrainingStatus(data) {
+    if (data.is_training) {
+        document.getElementById('noTrainingInfo').style.display = 'none';
+        document.getElementById('trainingInfo').style.display = 'block';
+        document.getElementById('currentModel').textContent = data.current_model.toUpperCase();
+        document.getElementById('currentCity').textContent = data.current_city.toUpperCase();
+        document.getElementById('progressBar').style.width = data.progress + '%';
+        document.getElementById('progressBar').textContent = data.progress + '%';
+        
+        // 更新日志
+        if (data.logs && data.logs.length > 0) {
+            data.logs.forEach(log => {
+                addLog(log);
+            });
+        }
+    } else {
+        document.getElementById('noTrainingInfo').style.display = 'block';
+        document.getElementById('trainingInfo').style.display = 'none';
+    }
+}
+
+function addLog(message) {
+    const logWindow = document.getElementById('logWindow');
+    const timestamp = new Date().toLocaleTimeString();
+    const logEntry = document.createElement('div');
+    logEntry.textContent = `[${timestamp}] ${message}`;
+    logWindow.appendChild(logEntry);
+    logWindow.scrollTop = logWindow.scrollHeight;
+}
+
+function clearLogs() {
+    document.getElementById('logWindow').innerHTML = '<div>日志已清空</div>';
+}
+</script>
+{% endblock %}
