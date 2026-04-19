@@ -1,17 +1,5 @@
 [
   {
-    "id": "hubei_amd_1775912478",
-    "timestamp": "2026-04-11 21:01:18",
-    "model": "amd",
-    "city": "hubei",
-    "epochs": 50,
-    "train_loss": 0,
-    "val_loss": 0,
-    "val_mae": 0,
-    "status": "completed",
-    "user": "admin"
-  },
-  {
     "id": "guangdong_amd_1775916293",
     "timestamp": "2026-04-11 22:04:53",
     "model": "amd",
@@ -764,5 +752,24 @@
     "rmse": 1.9355000257492065,
     "mape": 3.393,
     "r2": 0.4367
+  },
+  {
+    "id": "guangdong_amd_1776585547",
+    "timestamp": "2026-04-19 15:59:07",
+    "model": "amd",
+    "city": "guangdong",
+    "epochs": 50,
+    "seq_len": 96,
+    "pred_len": 7,
+    "task_type": "short",
+    "train_loss": 0,
+    "val_loss": 0,
+    "val_mae": 0,
+    "status": "completed",
+    "user": "admin",
+    "mae": 7.304999828338623,
+    "rmse": 8.680000305175781,
+    "mape": 11.7848,
+    "r2": 0.5163
   }
 ]

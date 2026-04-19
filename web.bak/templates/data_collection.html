@@ -77,8 +77,10 @@
                 <i class="bi bi-table"></i> 数据预览
             </div>
             <div class="card-body">
-                <div class="alert alert-warning">
-                    <i class="bi bi-exclamation-triangle"></i> 请先导入或处理数据后查看预览
+                <div id="dataPreviewContent">
+                    <div class="alert alert-warning">
+                        <i class="bi bi-exclamation-triangle"></i> 请先导入或处理数据后查看预览
+                    </div>
                 </div>
             </div>
         </div>
@@ -170,15 +172,15 @@ function crawlData() {
 function processData() {
     const folderPath = document.getElementById('dataFolderPath').value;
     const selectedFile = document.getElementById('dataFileSelect').value;
-    
+
     if (!selectedFile) {
         alert('请先选择数据文件');
         return;
     }
-    
+
     document.getElementById('processStatus').style.display = 'block';
     document.getElementById('processMessage').textContent = '正在处理数据...';
-    
+
     fetch('/api/process_data', {
         method: 'POST',
         headers: {
@@ -194,6 +196,10 @@ function processData() {
         if (data.success) {
             document.getElementById('processMessage').textContent = data.message;
             document.querySelector('#processStatus .alert').className = 'alert alert-success';
+            // 显示数据预览
+            if (data.preview) {
+                displayDataPreview(data.preview);
+            }
         } else {
             document.getElementById('processMessage').textContent = '处理失败：' + data.message;
             document.querySelector('#processStatus .alert').className = 'alert alert-danger';
@@ -203,6 +209,70 @@ function processData() {
         document.getElementById('processMessage').textContent = '处理失败：' + error;
         document.querySelector('#processStatus .alert').className = 'alert alert-danger';
     });
+}
+
+function displayDataPreview(preview) {
+    const container = document.getElementById('dataPreviewContent');
+
+    // 基本信息
+    let html = `
+        <div class="row mb-3">
+            <div class="col-md-3">
+                <div class="card text-center">
+                    <div class="card-body">
+                        <h5 class="card-title">${preview.rows}</h5>
+                        <p class="card-text text-muted">数据行数</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center">
+                    <div class="card-body">
+                        <h5 class="card-title">${preview.columns}</h5>
+                        <p class="card-text text-muted">数据列数</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card text-center">
+                    <div class="card-body">
+                        <h6 class="card-title">${preview.date_range.length > 0 ? preview.date_range[0] + ' ~ ' + preview.date_range[1] : 'N/A'}</h6>
+                        <p class="card-text text-muted">日期范围</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+
+    // 统计信息
+    if (preview.numeric_stats && Object.keys(preview.numeric_stats).length > 0) {
+        html += '<h6>数值列统计</h6><div class="table-responsive"><table class="table table-sm table-bordered"><thead><tr><th>列名</th><th>均值</th><th>标准差</th><th>最小值</th><th>最大值</th></tr></thead><tbody>';
+        for (const [col, stats] of Object.entries(preview.numeric_stats)) {
+            html += `<tr><td>${col}</td><td>${stats.mean}</td><td>${stats.std}</td><td>${stats.min}</td><td>${stats.max}</td></tr>`;
+        }
+        html += '</tbody></table></div>';
+    }
+
+    // 数据预览（前10行）
+    if (preview.preview_rows && preview.preview_rows.length > 0) {
+        html += '<h6>数据预览（前10行）</h6><div class="table-responsive"><table class="table table-sm table-striped"><thead><tr>';
+        for (const col of preview.column_names) {
+            html += `<th>${col}</th>`;
+        }
+        html += '</tr></thead><tbody>';
+        for (const row of preview.preview_rows) {
+            html += '<tr>';
+            for (const col of preview.column_names) {
+                const val = row[col];
+                const displayVal = val !== null && val !== undefined ? (typeof val === 'number' ? val.toFixed(4) : val) : '';
+                html += `<td>${displayVal}</td>`;
+            }
+            html += '</tr>';
+        }
+        html += '</tbody></table></div>';
+    }
+
+    container.innerHTML = html;
 }
 </script>
 {% endblock %}

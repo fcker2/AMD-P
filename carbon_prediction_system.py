@@ -22,13 +22,16 @@ from models.tsAMD import AMD
 from utils.general import set_seed
 
 class CarbonPredictionSystem:
-    def __init__(self, config=None, task_type='short'):
+    def __init__(self, config=None, task_type='short', progress_callback=None):
         # 先初始化目录路径
         self.data_dir = os.path.join(ROOT, 'data')
         self.checkpoint_dir = os.path.join(ROOT, 'checkpoints')
         os.makedirs(self.data_dir, exist_ok=True)
         os.makedirs(self.checkpoint_dir, exist_ok=True)
-        
+
+        # 进度回调函数
+        self.progress_callback = progress_callback
+
         # 然后初始化配置
         if config is None:
             self.config = self._get_default_config(task_type)
@@ -357,16 +360,16 @@ class CarbonPredictionSystem:
                 train_loss /= len(train_data)
                 val_loss /= val_count
                 val_mae /= val_count
-                
+
                 # 检查计算结果
                 if np.isnan(val_loss):
                     logger.debug(f"Epoch {epoch+1} 验证损失计算结果为 NaN，已自动处理！")
                     val_loss = 1e9  # 使用一个大值作为替代
-                
+
                 if np.isnan(val_mae):
                     logger.debug(f"Epoch {epoch+1} 验证 MAE 计算结果为 NaN，已自动处理！")
                     val_mae = 1e9  # 使用一个大值作为替代
-                
+
                 print(f"Epoch {epoch+1}/{self.config['train_epochs']}: 训练损失={train_loss:.4f}, 验证损失={val_loss:.4f}, 验证 MAE={val_mae:.4f}")
             else:
                 logger.debug(f"Epoch {epoch+1} 验证过程中没有有效批次！")
@@ -374,6 +377,18 @@ class CarbonPredictionSystem:
                 val_loss = 1e9  # 使用一个大值作为替代
                 val_mae = 1e9  # 使用一个大值作为替代
                 print(f"Epoch {epoch+1}/{self.config['train_epochs']}: 训练损失={train_loss:.4f}, 验证损失={val_loss:.4f}, 验证 MAE={val_mae:.4f}")
+
+            # 调用进度回调
+            if self.progress_callback:
+                progress = int((epoch + 1) / self.config['train_epochs'] * 100)
+                self.progress_callback({
+                    'epoch': epoch + 1,
+                    'total_epochs': self.config['train_epochs'],
+                    'progress': progress,
+                    'train_loss': train_loss,
+                    'val_loss': val_loss,
+                    'val_mae': val_mae
+                })
             
             # 保存最佳模型（使用文件对象避免 Windows 路径问题）
             if val_loss < best_loss:

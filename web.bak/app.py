@@ -245,14 +245,14 @@ def process_data():
         folder_path = data.get('folder_path', '')
         file_name = data.get('file_name', '')
         logger.info(f"处理数据文件：folder_path={folder_path}, file_name={file_name}")
-        
+
         if not file_name:
             logger.warning("未选择文件")
             return jsonify({
                 'success': False,
                 'message': '请选择文件'
             })
-        
+
         file_path = os.path.join(folder_path, file_name)
         if not os.path.exists(file_path):
             logger.warning(f"文件不存在：{file_path}")
@@ -260,29 +260,57 @@ def process_data():
                 'success': False,
                 'message': f'文件不存在：{file_path}'
             })
-        
+
         # 读取并处理数据
         import pandas as pd
         df = pd.read_csv(file_path)
         logger.info(f"读取数据形状：{df.shape}")
         logger.info(f"数据列：{list(df.columns)}")
-        
+
         # 处理日期列
         if 'date' in df.columns:
             df['date'] = pd.to_datetime(df['date'])
             logger.info(f"日期范围：{df['date'].min()} 到 {df['date'].max()}")
+
+        # 生成数据预览信息
+        preview_data = {
+            'rows': len(df),
+            'columns': len(df.columns),
+            'date_range': [str(df['date'].min()), str(df['date'].max())] if 'date' in df.columns else [],
+            'column_names': list(df.columns),
+            'numeric_stats': {}
+        }
+
+        # 计算数值列的统计信息
+        numeric_cols = df.select_dtypes(include=['number']).columns
+        for col in numeric_cols:
+            preview_data['numeric_stats'][col] = {
+                'mean': round(float(df[col].mean()), 4) if not df[col].isna().all() else 0,
+                'std': round(float(df[col].std()), 4) if not df[col].isna().all() else 0,
+                'min': round(float(df[col].min()), 4) if not df[col].isna().all() else 0,
+                'max': round(float(df[col].max()), 4) if not df[col].isna().all() else 0
+            }
+
+        # 取前10行数据用于预览
+        preview_df = df.head(10).copy()
+        if 'date' in preview_df.columns:
+            preview_df['date'] = preview_df['date'].astype(str)
         
+        # 替换 NaN 值为 None，以便在 JSON 中正确序列化
+        preview_data['preview_rows'] = preview_df.replace({float('nan'): None, 'nan': None}).to_dict('records')
+
         # 保存处理后的数据
         processed_file = os.path.join(PROJECT_ROOT, 'data', 'carbon_all_processed.csv')
         os.makedirs(os.path.dirname(processed_file), exist_ok=True)
         df.to_csv(processed_file, index=False, encoding='utf-8')
-        
+
         logger.info(f"数据处理完成，已保存到：{processed_file}")
         logger.info(f"处理后数据形状：{df.shape}")
-        
+
         return jsonify({
             'success': True,
-            'message': f'数据处理完成，已保存到：{processed_file}'
+            'message': f'数据处理完成，已保存到：{processed_file}',
+            'preview': preview_data
         })
     except Exception as e:
         logger.error(f"数据处理失败：{e}")
@@ -331,6 +359,13 @@ def train_model():
         def log_message(msg):
             training_status['logs'].put(msg)
             logger.info(f"[训练日志] {msg}")
+
+        def progress_callback(progress_info):
+            training_status['progress'] = progress_info['progress']
+            training_status['logs'].put(f"Epoch {progress_info['epoch']}/{progress_info['total_epochs']}: "
+                                       f"train_loss={progress_info['train_loss']:.4f}, "
+                                       f"val_loss={progress_info['val_loss']:.4f}, "
+                                       f"val_mae={progress_info['val_mae']:.4f}")
         
         def train_thread():
             try:
@@ -399,7 +434,7 @@ def train_model():
                     return
                 
                 # 训练模型
-                system = CarbonPredictionSystem(config)
+                system = CarbonPredictionSystem(config, progress_callback=progress_callback)
                 
                 log_message("初始化训练系统...")
                 model_path = system.train_model()

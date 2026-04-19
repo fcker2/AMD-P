@@ -19,6 +19,9 @@
                                 <th>训练时间</th>
                                 <th>城市</th>
                                 <th>模型</th>
+                                <th>任务类型</th>
+                                <th>序列长度</th>
+                                <th>预测步长</th>
                                 <th>Epochs</th>
                                 <th>最终验证损失</th>
                                 <th>状态</th>
@@ -26,7 +29,7 @@
                         </thead>
                         <tbody id="trainingHistoryTable">
                             <tr>
-                                <td colspan="6" class="text-center">暂无历史记录</td>
+                                <td colspan="9" class="text-center">暂无历史记录</td>
                             </tr>
                         </tbody>
                     </table>
@@ -50,6 +53,8 @@
                                 <th>查询时间</th>
                                 <th>城市</th>
                                 <th>模型</th>
+                                <th>任务类型</th>
+                                <th>预测步长</th>
                                 <th>MAE</th>
                                 <th>RMSE</th>
                                 <th>MAPE (%)</th>
@@ -58,7 +63,7 @@
                         </thead>
                         <tbody id="queryHistoryTable">
                             <tr>
-                                <td colspan="7" class="text-center">暂无查询记录</td>
+                                <td colspan="10" class="text-center">暂无查询记录</td>
                             </tr>
                         </tbody>
                     </table>
@@ -92,50 +97,59 @@ function loadHistory() {
 
 function updateTrainingHistory(historyData) {
     const tbody = document.getElementById('trainingHistoryTable');
-    
+
     if (!historyData || historyData.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">暂无历史记录</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center">暂无历史记录</td></tr>';
         return;
     }
-    
+
     let html = '';
     historyData.forEach(record => {
         const statusClass = record.status === 'completed' ? 'success' : 'warning';
         const statusText = record.status === 'completed' ? '完成' : '部分完成';
-        
+        const taskTypeText = record.task_type === 'long' ? '长期预测' : '短期预测';
+        const taskTypeClass = record.task_type === 'long' ? 'bg-danger' : 'bg-info';
+
         html += `
             <tr>
                 <td>${record.timestamp || '未知'}</td>
                 <td>${(record.city || 'unknown').toUpperCase()}</td>
                 <td>${(record.model || 'amd').toUpperCase()}</td>
+                <td><span class="badge ${taskTypeClass}">${taskTypeText}</span></td>
+                <td>${record.seq_len || '-'}</td>
+                <td>${record.pred_len || '-'}</td>
                 <td>${record.epochs || 0}</td>
                 <td>${record.val_loss ? record.val_loss.toFixed(4) : '-'}</td>
                 <td><span class="badge bg-${statusClass}">${statusText}</span></td>
             </tr>
         `;
     });
-    
+
     tbody.innerHTML = html;
 }
 
 function updateQueryHistory(historyData) {
     const tbody = document.getElementById('queryHistoryTable');
-    
+
     // 过滤出有评估指标的记录
     const queryRecords = historyData.filter(record => record.mae !== undefined && record.mae > 0);
-    
+
     if (!queryRecords || queryRecords.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center">暂无查询记录</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center">暂无查询记录</td></tr>';
         return;
     }
-    
+
     let html = '';
     queryRecords.forEach(record => {
+        const taskTypeText = record.task_type === 'long' ? '长期预测' : '短期预测';
+        const taskTypeClass = record.task_type === 'long' ? 'bg-danger' : 'bg-info';
         html += `
             <tr>
                 <td>${record.timestamp || '未知'}</td>
                 <td>${(record.city || 'unknown').toUpperCase()}</td>
                 <td>${(record.model || 'amd').toUpperCase()}</td>
+                <td><span class="badge ${taskTypeClass}">${taskTypeText}</span></td>
+                <td>${record.pred_len || '-'}</td>
                 <td>${record.mae ? record.mae.toFixed(4) : '-'}</td>
                 <td>${record.rmse ? record.rmse.toFixed(4) : '-'}</td>
                 <td>${record.mape ? record.mape.toFixed(2) : '-'}</td>
@@ -143,7 +157,7 @@ function updateQueryHistory(historyData) {
             </tr>
         `;
     });
-    
+
     tbody.innerHTML = html;
 }
 </script>
