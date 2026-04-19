@@ -31,6 +31,14 @@
                         </select>
                     </div>
                     
+                    <div class="mb-3">
+                        <label for="filter_task" class="form-label">预测任务类型</label>
+                        <select class="form-select" id="filter_task">
+                            <option value="short">短期预测 (1/3/7天)</option>
+                            <option value="long">长期预测 (30/60天)</option>
+                        </select>
+                    </div>
+                    
                     <button type="button" class="btn btn-primary" onclick="loadPredictionChart()">
                         <i class="bi bi-search"></i> 查询
                     </button>
@@ -58,6 +66,15 @@
                 <i class="bi bi-table"></i> 评估指标对比
             </div>
             <div class="card-body">
+                <div class="mb-3">
+                    <label for="filter_pred_len" class="form-label">预测步长</label>
+                    <select class="form-select" id="filter_pred_len" onchange="loadEvaluationResults()">
+                        <option value="all">全部步长</option>
+                        <option value="7">短期 (7天)</option>
+                        <option value="12">长期 (12周)</option>
+                    </select>
+                </div>
+                
                 <ul class="nav nav-tabs" id="metricsTabs" role="tablist">
                     <li class="nav-item" role="presentation">
                         <button class="nav-link active" id="all-tab" data-bs-toggle="tab" data-bs-target="#all" type="button">
@@ -135,7 +152,9 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 function loadEvaluationResults() {
-    fetch('/api/get_evaluation_results')
+    const pred_len = document.getElementById('filter_pred_len').value;
+    
+    fetch(`/api/get_evaluation_results?pred_len=${pred_len}`)
     .then(response => response.json())
     .then(data => {
         if (data.success) {
@@ -194,6 +213,7 @@ function updateMetricsTable(results) {
 function loadPredictionChart() {
     const city = document.getElementById('filter_city').value;
     const model_type = document.getElementById('filter_model').value;
+    const task_type = document.getElementById('filter_task').value;
     
     fetch('/api/get_prediction_data', {
         method: 'POST',
@@ -202,7 +222,8 @@ function loadPredictionChart() {
         },
         body: JSON.stringify({
             city: city,
-            model: model_type
+            model: model_type,
+            task_type: task_type
         })
     })
     .then(response => response.json())

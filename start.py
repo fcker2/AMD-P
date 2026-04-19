@@ -26,9 +26,9 @@ try:
     import pandas
     import numpy
     import sklearn
-    print("✅ 依赖已安装")
+    print("依赖已安装")
 except ImportError as e:
-    print(f"❌ 缺少依赖：{e}")
+    print(f"缺少依赖：{e}")
     print("请运行: pip install -r requirements.txt")
     sys.exit(1)
 

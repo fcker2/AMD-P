@@ -32,6 +32,14 @@
                     </div>
                     
                     <div class="mb-3">
+                        <label for="task_type" class="form-label">预测任务类型</label>
+                        <select class="form-select" id="task_type" required>
+                            <option value="short">短期预测 (1/3/7天)</option>
+                            <option value="long">长期预测 (30/60天)</option>
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
                         <label for="epochs" class="form-label">训练轮数 (Epochs)</label>
                         <input type="number" class="form-control" id="epochs" value="50" min="1" max="200">
                     </div>
@@ -169,6 +177,7 @@ document.getElementById('stopTrainingBtn').addEventListener('click', function() 
 function startTraining() {
     const city = document.getElementById('city').value;
     const model_type = document.getElementById('model_type').value;
+    const task_type = document.getElementById('task_type').value;
     const epochs = document.getElementById('epochs').value;
     
     document.getElementById('startTrainingBtn').disabled = true;
@@ -182,6 +191,7 @@ function startTraining() {
         body: JSON.stringify({
             city: city,
             model_type: model_type,
+            task_type: task_type,
             epochs: epochs
         })
     })

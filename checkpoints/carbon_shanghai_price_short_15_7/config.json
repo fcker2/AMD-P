@@ -1,0 +1,9 @@
+{
+    "target": "shanghai_price",
+    "seq_len": 15,
+    "pred_len": 7,
+    "batch_size": 64,
+    "train_epochs": 50,
+    "learning_rate": 0.0001,
+    "task_type": "short"
+}

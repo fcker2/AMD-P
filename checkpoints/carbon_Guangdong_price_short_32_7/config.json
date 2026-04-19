@@ -1,0 +1,20 @@
+{
+    "data_file": "D:\\AA\\\u5b66\u4e60\\\u6bd5\u8bbe\\\u674e\u5609\u5955\\\u4ee3\u7801\\AMD\\data\\carbon_all_processed_short.csv",
+    "target": "GDEA_\u6536\u76d8\u4ef7",
+    "feature_type": "M",
+    "seq_len": 32,
+    "pred_len": 7,
+    "batch_size": 32,
+    "train_epochs": 3,
+    "learning_rate": 1e-05,
+    "seed": 2024,
+    "n_block": 2,
+    "patch": 4,
+    "mix_layer_num": 3,
+    "mix_layer_scale": 2,
+    "alpha": 0.5,
+    "dropout": 0.1,
+    "norm": true,
+    "layernorm": true,
+    "task_type": "short"
+}

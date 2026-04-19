@@ -47,11 +47,31 @@ class RevIN(nn.Module):
         return x
 
     def _denormalize(self, x, target_slice=None):
+        if target_slice is None:
+            target_slice = slice(0, None)
+        
         if self.affine:
-            x = x - self.affine_bias[target_slice]
-            x = x / (self.affine_weight + self.eps * self.eps)[target_slice]
-        x = x * self.stdev[:, :, target_slice]
-        x = x + self.mean[:, :, target_slice]
+            # 确保affine_bias和affine_weight的索引正确
+            if isinstance(target_slice, slice):
+                bias = self.affine_bias[target_slice]
+                weight = self.affine_weight[target_slice]
+            else:
+                bias = self.affine_bias
+                weight = self.affine_weight
+            
+            # 避免除零错误
+            weight = weight + self.eps * self.eps
+            x = x - bias
+            x = x / weight
+        
+        # 确保stdev和mean的索引正确
+        if isinstance(target_slice, slice):
+            x = x * self.stdev[:, :, target_slice]
+            x = x + self.mean[:, :, target_slice]
+        else:
+            x = x * self.stdev
+            x = x + self.mean
+        
         return x
 
 
@@ -132,6 +152,9 @@ class DDI(nn.Module):
         output = torch.zeros_like(x)
         output[:, :, :self.n_history * self.patch] = x[:, :, :self.n_history * self.patch].clone()
         for i in range(self.n_history * self.patch, self.input_shape[0], self.patch):
+            # 计算当前patch的实际长度，确保不超出边界
+            current_patch = min(self.patch, self.input_shape[0] - i)
+            
             # input [batch_size, feature_num, self.n_history * patch]
             input = output[:, :, i - self.n_history * self.patch: i]
             # input [batch_size, feature_num, self.n_history * patch]
@@ -141,19 +164,30 @@ class DDI(nn.Module):
             input = F.gelu(self.agg(input))  # self.n_history * patch -> patch
             input = self.dropout_t(input)
             # input [batch_size, feature_num, patch]
-            # input = torch.squeeze(input, dim=-1)
-            tmp = input + x[:, :, i: i + self.patch]
+            
+            # 截取与current_patch匹配的部分
+            input = input[:, :, :current_patch]
+            tmp = input + x[:, :, i: i + current_patch]
 
             res = tmp
 
-            # [batch_size, feature_num, patch]
+            # [batch_size, feature_num, current_patch]
             if self.alpha > 0.0:
-                tmp = self.norm2(torch.flatten(tmp, 1, -1)).reshape(tmp.shape)
-                tmp = torch.transpose(tmp, 1, 2)
-                # [batch_size, patch, feature_num]
-                tmp = self.fc_block(tmp)
-                tmp = torch.transpose(tmp, 1, 2)
-            output[:, :, i: i + self.patch] = res + self.alpha * tmp
+                # 处理current_patch与patch不匹配的情况
+                if current_patch != self.patch:
+                    # 直接使用输入，跳过归一化
+                    tmp = torch.transpose(tmp, 1, 2)
+                    # [batch_size, current_patch, feature_num]
+                    tmp = self.fc_block(tmp)
+                    tmp = torch.transpose(tmp, 1, 2)
+                else:
+                    # 正常处理
+                    tmp = self.norm2(torch.flatten(tmp, 1, -1)).reshape(tmp.shape)
+                    tmp = torch.transpose(tmp, 1, 2)
+                    # [batch_size, current_patch, feature_num]
+                    tmp = self.fc_block(tmp)
+                    tmp = torch.transpose(tmp, 1, 2)
+            output[:, :, i: i + current_patch] = res + self.alpha * tmp
 
         # [batch_size, feature_num, seq_len]
         return output

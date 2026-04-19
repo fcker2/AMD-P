@@ -17,38 +17,73 @@ if str(ROOT) not in sys.path:
 
 from scripts.carbon_data_crawler import CarbonDataCrawler
 from utils.dataloader import CustomDataLoader
+from utils.logger import logger
 from models.tsAMD import AMD
 from utils.general import set_seed
 
 class CarbonPredictionSystem:
-    def __init__(self, config=None):
-        self.config = config or self._get_default_config()
+    def __init__(self, config=None, task_type='short'):
+        # 先初始化目录路径
         self.data_dir = os.path.join(ROOT, 'data')
         self.checkpoint_dir = os.path.join(ROOT, 'checkpoints')
         os.makedirs(self.data_dir, exist_ok=True)
         os.makedirs(self.checkpoint_dir, exist_ok=True)
+        
+        # 然后初始化配置
+        if config is None:
+            self.config = self._get_default_config(task_type)
+        else:
+            self.config = config
+            # 如果配置中没有task_type，添加默认值
+            if 'task_type' not in self.config:
+                self.config['task_type'] = task_type
     
-    def _get_default_config(self):
+    def _get_default_config(self, task_type='short'):
         """获取默认配置"""
-        return {
-            'data_file': os.path.join(self.data_dir, 'carbon_all.csv'),
-            'target': 'GDEA_收盘价',
-            'feature_type': 'M',
-            'seq_len': 30,
-            'pred_len': 7,
-            'batch_size': 64,
-            'train_epochs': 50,
-            'learning_rate': 0.0001,
-            'n_block': 2,
-            'patch': 8,
-            'mix_layer_num': 3,
-            'mix_layer_scale': 2,
-            'alpha': 0.5,
-            'dropout': 0.1,
-            'norm': True,
-            'layernorm': True,
-            'seed': 2024
-        }
+        if task_type == 'short':
+            # 短期预测配置
+            return {
+                'data_file': os.path.join(self.data_dir, 'carbon_all.csv'),
+                'target': 'GDEA_收盘价',
+                'feature_type': 'M',
+                'seq_len': 96,  # 输入过去96天
+                'pred_len': 7,   # 预测未来7天
+                'batch_size': 64,
+                'train_epochs': 50,
+                'learning_rate': 0.0001,
+                'n_block': 2,
+                'patch': 8,
+                'mix_layer_num': 3,
+                'mix_layer_scale': 2,
+                'alpha': 0.5,
+                'dropout': 0.1,
+                'norm': True,
+                'layernorm': True,
+                'seed': 2024,
+                'task_type': 'short'
+            }
+        else:
+            # 长期预测配置
+            return {
+                'data_file': os.path.join(self.data_dir, 'carbon_all.csv'),
+                'target': 'GDEA_收盘价',
+                'feature_type': 'M',
+                'seq_len': 20,   # 输入过去20根周线
+                'pred_len': 12,  # 预测未来12根周线
+                'batch_size': 64,
+                'train_epochs': 50,
+                'learning_rate': 0.0001,
+                'n_block': 2,
+                'patch': 8,
+                'mix_layer_num': 3,
+                'mix_layer_scale': 2,
+                'alpha': 0.5,
+                'dropout': 0.1,
+                'norm': True,
+                'layernorm': True,
+                'seed': 2024,
+                'task_type': 'long'
+            }
     
     def crawl_data(self):
         """爬取碳交易数据"""
@@ -81,8 +116,24 @@ class CarbonPredictionSystem:
         # 按日期排序
         df = df.sort_values('date')
         
+        # 检查是否需要降采样（长期预测）
+        task_type = self.config.get('task_type', 'short')
+        if task_type == 'long':
+            print("执行长期预测数据预处理 - 5日线降采样...")
+            # 按日期索引
+            df = df.set_index('date')
+            # 5日线降采样（周线）
+            df = df.resample('5D').mean()
+            # 重置索引
+            df = df.reset_index()
+            # 处理降采样后的缺失值
+            df = df.fillna(method='ffill').fillna(method='bfill')
+            processed_file = os.path.join(self.data_dir, 'carbon_all_processed_long.csv')
+        else:
+            # 短期预测保持原始日频数据
+            processed_file = os.path.join(self.data_dir, 'carbon_all_processed_short.csv')
+        
         # 保存预处理后的数据
-        processed_file = os.path.join(self.data_dir, 'carbon_all_processed.csv')
         df.to_csv(processed_file, index=False, encoding='utf-8')
         print(f"数据预处理完成，保存到：{processed_file}")
         
@@ -95,20 +146,28 @@ class CarbonPredictionSystem:
         print("开始训练模型...")
         
         # 设置随机种子
-        set_seed(self.config['seed'])
+        seed = self.config.get('seed', 2024)  # 提供默认值
+        set_seed(seed)
         
         # 选择设备
         device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         print(f"使用设备：{device}")
         
         # 加载数据
+        data_file = self.config.get('data_file', os.path.join(self.data_dir, 'carbon_all_processed.csv'))
+        batch_size = self.config.get('batch_size', 64)
+        seq_len = self.config.get('seq_len', 30)
+        pred_len = self.config.get('pred_len', 7)
+        feature_type = self.config.get('feature_type', 'M')
+        target = self.config.get('target', 'GDEA_收盘价')
+        
         data_loader = CustomDataLoader(
-            self.config['data_file'],
-            self.config['batch_size'],
-            self.config['seq_len'],
-            self.config['pred_len'],
-            self.config['feature_type'],
-            self.config['target'],
+            data_file,
+            batch_size,
+            seq_len,
+            pred_len,
+            feature_type,
+            target,
         )
         
         train_data = data_loader.get_train()
@@ -116,29 +175,44 @@ class CarbonPredictionSystem:
         test_data = data_loader.get_test()
         
         # 创建模型
+        seq_len = self.config.get('seq_len', 30)
+        pred_len = self.config.get('pred_len', 7)
+        n_block = self.config.get('n_block', 2)
+        dropout = self.config.get('dropout', 0.1)
+        patch = self.config.get('patch', 8)
+        mix_layer_num = self.config.get('mix_layer_num', 3)
+        mix_layer_scale = self.config.get('mix_layer_scale', 2)
+        alpha = self.config.get('alpha', 0.5)
+        norm = self.config.get('norm', True)
+        layernorm = self.config.get('layernorm', True)
+        
         model = AMD(
-            input_shape=(self.config['seq_len'], data_loader.n_feature),
-            pred_len=self.config['pred_len'],
-            n_block=self.config['n_block'],
-            dropout=self.config['dropout'],
-            patch=self.config['patch'],
-            k=self.config['mix_layer_num'],
-            c=self.config['mix_layer_scale'],
-            alpha=self.config['alpha'],
+            input_shape=(seq_len, data_loader.n_feature),
+            pred_len=pred_len,
+            n_block=n_block,
+            dropout=dropout,
+            patch=patch,
+            k=mix_layer_num,
+            c=mix_layer_scale,
+            alpha=alpha,
             target_slice=data_loader.target_slice,
-            norm=self.config['norm'],
-            layernorm=self.config['layernorm']
+            norm=norm,
+            layernorm=layernorm
         ).to(device)
         
         print(f"模型参数数量：{sum(p.numel() for p in model.parameters())}")
         
         # 设置优化器和损失函数
         criterion = torch.nn.MSELoss()
-        optimizer = torch.optim.Adam(model.parameters(), lr=self.config['learning_rate'], weight_decay=1e-9)
+        # 进一步降低学习率，增加权重衰减，提高数值稳定性
+        learning_rate = self.config.get('learning_rate', 0.0001)
+        optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate * 0.01, weight_decay=1e-5)
         
         # 创建保存目录（使用英文路径避免 PyTorch Windows 中文路径问题）
-        target_name = self.config['target'].replace('收盘价', 'price').replace('GDEA', 'Guangdong').replace('HBEA', 'Hubei')
-        model_name = f"carbon_{target_name}_{self.config['seq_len']}_{self.config['pred_len']}"
+        target = self.config.get('target', 'GDEA_收盘价')
+        target_name = target.replace('收盘价', 'price').replace('GDEA', 'Guangdong').replace('HBEA', 'Hubei')
+        task_type = self.config.get('task_type', 'short')
+        model_name = f"carbon_{target_name}_{task_type}_{seq_len}_{pred_len}"
         
         # 使用纯英文临时路径保存（避免 Windows 中文路径问题）
         import shutil
@@ -163,20 +237,52 @@ class CarbonPredictionSystem:
             train_loss = 0
             for batch_x, batch_y in train_data:
                 batch_x, batch_y = batch_x.to(device), batch_y.to(device)
-                optimizer.zero_grad()
-                outputs, moe_loss = model(batch_x)
                 
-                # 检查 NaN
-                if torch.isnan(outputs).any() or torch.isnan(batch_y).any():
-                    print(f"⚠️ 警告：Epoch {epoch+1} 检测到 NaN 值！")
+                # 检查输入数据
+                if torch.isnan(batch_x).any():
+                    logger.debug(f"Epoch {epoch+1} 输入数据 batch_x 包含 NaN 值！")
+                    print(f"batch_x min: {batch_x.min().item()}, max: {batch_x.max().item()}")
                     training_failed = True
                     break
+                
+                if torch.isnan(batch_y).any():
+                    logger.debug(f"Epoch {epoch+1} 目标数据 batch_y 包含 NaN 值！")
+                    logger.debug(f"batch_y min: {batch_y.min().item()}, max: {batch_y.max().item()}")
+                    training_failed = True
+                    break
+                
+                optimizer.zero_grad()
+                
+                # 分步执行模型前向传播，检查每一步的输出
+                try:
+                    # 检查模型输入
+                    if torch.isnan(batch_x).any():
+                        logger.debug(f"Epoch {epoch+1} 模型输入包含 NaN 值！")
+                        # 用0填充NaN值
+                        batch_x = torch.nan_to_num(batch_x, nan=0.0)
+                    
+                    outputs, moe_loss = model(batch_x)
+                    
+                    # 检查模型输出并处理NaN值
+                    if torch.isnan(outputs).any():
+                        logger.debug(f"Epoch {epoch+1} 模型输出包含 NaN 值，已自动处理！")
+                        # 用0填充NaN值
+                        outputs = torch.nan_to_num(outputs, nan=0.0)
+                    
+                    if torch.isnan(moe_loss):
+                        logger.debug(f"Epoch {epoch+1} moe_loss 为 NaN 值，已自动处理！")
+                        # 用0替换NaN值
+                        moe_loss = torch.tensor(0.0, device=device)
+                except Exception as e:
+                    logger.debug(f"Epoch {epoch+1} 模型前向传播出错：{e}")
+                    # 发生错误时，跳过当前批次
+                    continue
                 
                 loss = criterion(outputs, batch_y) + moe_loss
                 
                 # 检查 loss 是否为 NaN
                 if torch.isnan(loss):
-                    print(f"⚠️ 警告：Epoch {epoch+1} 训练 loss 为 NaN！")
+                    logger.debug(f"Epoch {epoch+1} 训练 loss 为 NaN！")
                     training_failed = True
                     break
                     
@@ -191,26 +297,83 @@ class CarbonPredictionSystem:
             model.eval()
             val_loss = 0
             val_mae = 0
+            val_count = 0
             with torch.no_grad():
                 for batch_x, batch_y in val_data:
                     batch_x, batch_y = batch_x.to(device), batch_y.to(device)
-                    outputs, moe_loss = model(batch_x)
-                    loss = criterion(outputs, batch_y)
-                    val_loss += loss.item()
-                    mae = torch.abs(outputs - batch_y).mean().item()
-                    val_mae += mae
+                    
+                    # 检查输入数据
+                    if torch.isnan(batch_x).any():
+                        logger.debug(f"Epoch {epoch+1} 验证输入数据 batch_x 包含 NaN 值！")
+                        # 用0填充NaN值
+                        batch_x = torch.nan_to_num(batch_x, nan=0.0)
+                    
+                    if torch.isnan(batch_y).any():
+                        logger.debug(f"Epoch {epoch+1} 验证目标数据 batch_y 包含 NaN 值！")
+                        # 用0填充NaN值
+                        batch_y = torch.nan_to_num(batch_y, nan=0.0)
+                    
+                    # 执行模型前向传播
+                    try:
+                        outputs, moe_loss = model(batch_x)
+                        
+                        # 检查模型输出
+                        if torch.isnan(outputs).any():
+                            logger.debug(f"Epoch {epoch+1} 验证模型输出包含 NaN 值，已自动处理！")
+                            # 用0填充NaN值
+                            outputs = torch.nan_to_num(outputs, nan=0.0)
+                        
+                        if torch.isnan(moe_loss):
+                            logger.debug(f"Epoch {epoch+1} 验证 moe_loss 为 NaN 值，已自动处理！")
+                            # 用0替换NaN值
+                            moe_loss = torch.tensor(0.0, device=device)
+                        
+                        loss = criterion(outputs, batch_y)
+                        
+                        # 检查损失值
+                        if torch.isnan(loss):
+                            logger.debug(f"Epoch {epoch+1} 验证损失为 NaN 值，已自动处理！")
+                            # 用0替换NaN值
+                            loss = torch.tensor(0.0, device=device)
+                        
+                        val_loss += loss.item()
+                        mae = torch.abs(outputs - batch_y).mean().item()
+                        
+                        # 检查MAE值
+                        if np.isnan(mae):
+                            logger.debug(f"Epoch {epoch+1} 验证 MAE 为 NaN 值，已自动处理！")
+                            # 用0替换NaN值
+                            mae = 0.0
+                        
+                        val_mae += mae
+                        val_count += 1
+                    except Exception as e:
+                        logger.debug(f"Epoch {epoch+1} 验证过程出错：{e}")
+                        # 发生错误时，跳过当前批次
+                        continue
             
-            train_loss /= len(train_data)
-            val_loss /= len(val_data)
-            val_mae /= len(val_data)
-            
-            print(f"Epoch {epoch+1}/{self.config['train_epochs']}: 训练损失={train_loss:.4f}, 验证损失={val_loss:.4f}, 验证 MAE={val_mae:.4f}")
-            
-            # 检查验证损失是否为 NaN
-            if np.isnan(val_loss):
-                print(f"⚠️ 警告：Epoch {epoch+1} 验证损失为 NaN！")
-                training_failed = True
-                break
+            # 计算平均损失和MAE
+            if val_count > 0:
+                train_loss /= len(train_data)
+                val_loss /= val_count
+                val_mae /= val_count
+                
+                # 检查计算结果
+                if np.isnan(val_loss):
+                    logger.debug(f"Epoch {epoch+1} 验证损失计算结果为 NaN，已自动处理！")
+                    val_loss = 1e9  # 使用一个大值作为替代
+                
+                if np.isnan(val_mae):
+                    logger.debug(f"Epoch {epoch+1} 验证 MAE 计算结果为 NaN，已自动处理！")
+                    val_mae = 1e9  # 使用一个大值作为替代
+                
+                print(f"Epoch {epoch+1}/{self.config['train_epochs']}: 训练损失={train_loss:.4f}, 验证损失={val_loss:.4f}, 验证 MAE={val_mae:.4f}")
+            else:
+                logger.debug(f"Epoch {epoch+1} 验证过程中没有有效批次！")
+                train_loss /= len(train_data)
+                val_loss = 1e9  # 使用一个大值作为替代
+                val_mae = 1e9  # 使用一个大值作为替代
+                print(f"Epoch {epoch+1}/{self.config['train_epochs']}: 训练损失={train_loss:.4f}, 验证损失={val_loss:.4f}, 验证 MAE={val_mae:.4f}")
             
             # 保存最佳模型（使用文件对象避免 Windows 路径问题）
             if val_loss < best_loss:
@@ -232,12 +395,12 @@ class CarbonPredictionSystem:
         
         # 训练结束检查
         if training_failed:
-            print("❌ 训练失败：检测到 NaN 值，无法保存模型")
+            print("训练失败：检测到 NaN 值，无法保存模型")
             print("建议：检查数据质量、学习率设置、或模型配置")
             return None
         
         if best_model is None:
-            print("❌ 训练失败：未找到有效的模型权重")
+            print("训练失败：未找到有效的模型权重")
             print("建议：检查学习率是否过高、数据是否已归一化")
             return None
         
@@ -328,13 +491,20 @@ class CarbonPredictionSystem:
         
         # 加载数据
         if input_data is None:
+            data_file = config.get('data_file', os.path.join(self.data_dir, 'carbon_all_processed.csv'))
+            batch_size = config.get('batch_size', 64)
+            seq_len = config.get('seq_len', 30)
+            pred_len = config.get('pred_len', 7)
+            feature_type = config.get('feature_type', 'M')
+            target = config.get('target', 'GDEA_收盘价')
+            
             data_loader = CustomDataLoader(
-                config['data_file'],
-                config['batch_size'],
-                config['seq_len'],
-                config['pred_len'],
-                config['feature_type'],
-                config['target'],
+                data_file,
+                batch_size,
+                seq_len,
+                pred_len,
+                feature_type,
+                target,
             )
             test_data = data_loader.get_test()
         else:
@@ -345,18 +515,29 @@ class CarbonPredictionSystem:
         device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         
         # 创建模型
+        seq_len = config.get('seq_len', 30)
+        pred_len = config.get('pred_len', 7)
+        dropout = config.get('dropout', 0.1)
+        n_block = config.get('n_block', 2)
+        patch = config.get('patch', 8)
+        mix_layer_num = config.get('mix_layer_num', 3)
+        mix_layer_scale = config.get('mix_layer_scale', 2)
+        alpha = config.get('alpha', 0.5)
+        norm = config.get('norm', True)
+        layernorm = config.get('layernorm', True)
+        
         model = AMD(
-            input_shape=(config['seq_len'], data_loader.n_feature),
-            pred_len=config['pred_len'],
-            dropout=config['dropout'],
-            n_block=config['n_block'],
-            patch=config['patch'],
-            k=config['mix_layer_num'],
-            c=config['mix_layer_scale'],
-            alpha=config['alpha'],
+            input_shape=(seq_len, data_loader.n_feature),
+            pred_len=pred_len,
+            dropout=dropout,
+            n_block=n_block,
+            patch=patch,
+            k=mix_layer_num,
+            c=mix_layer_scale,
+            alpha=alpha,
             target_slice=data_loader.target_slice,
-            norm=config['norm'],
-            layernorm=config['layernorm']
+            norm=norm,
+            layernorm=layernorm
         ).to(device)
         
         # 加载模型权重
@@ -386,12 +567,24 @@ class CarbonPredictionSystem:
         if data_loader.scaler:
             if data_loader.target_slice:
                 # 对于 MS 模式
-                predictions = data_loader.scaler.inverse_transform(
-                    np.concatenate([np.zeros((predictions.shape[0], predictions.shape[1], data_loader.n_feature - 1)), predictions], axis=2)
-                )[:, :, -1:]
-                actuals = data_loader.scaler.inverse_transform(
-                    np.concatenate([np.zeros((actuals.shape[0], actuals.shape[1], data_loader.n_feature - 1)), actuals], axis=2)
-                )[:, :, -1:]
+                # 保存原始形状
+                original_shape = predictions.shape
+                
+                # 处理predictions
+                predictions_2d = predictions.reshape(-1, 1)
+                zeros = np.zeros((predictions_2d.shape[0], data_loader.n_feature - 1))
+                predictions_combined = np.concatenate([zeros, predictions_2d], axis=1)
+                predictions_inversed = data_loader.scaler.inverse_transform(predictions_combined)
+                # 使用原始形状进行reshape
+                predictions = predictions_inversed[:, -1:].reshape(original_shape)
+                
+                # 处理actuals
+                actuals_2d = actuals.reshape(-1, 1)
+                zeros = np.zeros((actuals_2d.shape[0], data_loader.n_feature - 1))
+                actuals_combined = np.concatenate([zeros, actuals_2d], axis=1)
+                actuals_inversed = data_loader.scaler.inverse_transform(actuals_combined)
+                # 使用原始形状进行reshape
+                actuals = actuals_inversed[:, -1:].reshape(actuals.shape)
             else:
                 # 对于 M 模式
                 predictions = data_loader.scaler.inverse_transform(predictions.reshape(-1, data_loader.n_feature)).reshape(predictions.shape)

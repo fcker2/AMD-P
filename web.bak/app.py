@@ -49,7 +49,9 @@ from utils.logger import logger
 from config import MODEL_CONFIG
 
 # 配置 Flask 应用
-app = Flask(__name__, template_folder='templates')
+app = Flask(__name__,
+            template_folder='templates',
+            static_folder='static')
 app.secret_key = 'carbon_price_prediction_system_secret_key_2026'
 
 # 使用自定义的 logger（已配置好控制台和文件输出）
@@ -297,6 +299,7 @@ def train_model():
         data = request.get_json()
         model_type = data.get('model_type', 'amd')
         city = data.get('city', 'guangdong')
+        task_type = data.get('task_type', 'short')  # 新增任务类型参数
         epochs = int(data.get('epochs', MODEL_CONFIG['train_epochs']))
         
         logger.info(f"开始训练请求：model={model_type}, city={city}, epochs={epochs}")
@@ -331,32 +334,57 @@ def train_model():
         
         def train_thread():
             try:
-                log_message(f"开始训练 {city} 城市的 {model_type} 模型...")
+                log_message(f"开始训练 {city} 城市的 {model_type} 模型，任务类型：{task_type}...")
                 
                 # 使用 carbon_prediction_system 进行训练
                 sys.path.insert(0, str(PROJECT_ROOT))
                 from carbon_prediction_system import CarbonPredictionSystem
                 
                 # 配置训练参数
-                config = {
-                    'data_file': os.path.join(PROJECT_ROOT, 'data', 'carbon_all_processed.csv'),
-                    'target': 'GDEA_收盘价' if city == 'guangdong' else 'HBEA_收盘价',
-                    'feature_type': 'MS',  # 多变量预测单变量
-                    'seq_len': 32,
-                    'pred_len': 7,
-                    'batch_size': 32,
-                    'train_epochs': epochs,
-                    'learning_rate': 0.001,  # 增加学习率从 0.00001 到 0.001
-                    'seed': 2024,
-                    'n_block': 2,  # 增加层数从 1 到 2
-                    'patch': 8,  # 增加 patch 大小从 4 到 8
-                    'mix_layer_num': 3,  # mix_layer_num 默认为 3
-                    'mix_layer_scale': 2,  # mix_layer_scale 默认为 2
-                    'dropout': 0.1,  # 增加 dropout 从 0 到 0.1
-                    'alpha': 0.1,  # 增加 alpha 从 0.01 到 0.1
-                    'norm': True,
-                    'layernorm': True
-                }
+                if task_type == 'short':
+                    # 短期预测配置
+                    config = {
+                        'data_file': os.path.join(PROJECT_ROOT, 'data', 'carbon_all_processed_short.csv'),
+                        'target': 'GDEA_收盘价' if city == 'guangdong' else 'HBEA_收盘价',
+                        'feature_type': 'MS',  # 多变量预测单变量
+                        'seq_len': 96,  # 输入过去96天
+                        'pred_len': 7,   # 预测未来7天
+                        'batch_size': 64,
+                        'train_epochs': epochs,
+                        'learning_rate': 0.0001,
+                        'seed': 2024,
+                        'n_block': 2,
+                        'patch': 8,
+                        'mix_layer_num': 3,
+                        'mix_layer_scale': 2,
+                        'dropout': 0.1,
+                        'alpha': 0.5,
+                        'norm': True,
+                        'layernorm': True,
+                        'task_type': 'short'
+                    }
+                else:
+                    # 长期预测配置
+                    config = {
+                        'data_file': os.path.join(PROJECT_ROOT, 'data', 'carbon_all_processed_long.csv'),
+                        'target': 'GDEA_收盘价' if city == 'guangdong' else 'HBEA_收盘价',
+                        'feature_type': 'MS',  # 多变量预测单变量
+                        'seq_len': 20,   # 输入过去20根周线
+                        'pred_len': 12,  # 预测未来12根周线
+                        'batch_size': 64,
+                        'train_epochs': epochs,
+                        'learning_rate': 0.0001,
+                        'seed': 2024,
+                        'n_block': 2,
+                        'patch': 8,
+                        'mix_layer_num': 3,
+                        'mix_layer_scale': 2,
+                        'dropout': 0.1,
+                        'alpha': 0.5,
+                        'norm': True,
+                        'layernorm': True,
+                        'task_type': 'long'
+                    }
                 
                 log_message(f"训练配置：{config}")
                 log_message(f"训练数据文件：{config['data_file']}")
@@ -382,8 +410,8 @@ def train_model():
                 if model_path:
                     log_message(f"训练完成！模型保存到：{model_path}")
                     
-                    # 将模型复制到对应城市目录
-                    target_dir = os.path.join(PROJECT_ROOT, 'model', city)
+                    # 将模型复制到对应城市目录，区分任务类型
+                    target_dir = os.path.join(PROJECT_ROOT, 'model', city, task_type)
                     os.makedirs(target_dir, exist_ok=True)
                     target_path = os.path.join(target_dir, 'amd_model.pt')
                     
@@ -473,21 +501,46 @@ def train_model():
                             import numpy as np
                             
                             # 从 checkpoint 目录加载配置
-                            checkpoint_dir = os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_Guangdong_price_{config["seq_len"]}_{config["pred_len"]}')
-                            config_file = os.path.join(checkpoint_dir, 'config.json')
+                            # 尝试不同的路径格式
+                            checkpoint_dirs = [
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city.lower()}_price_{config["seq_len"]}_{config["pred_len"]}'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city.lower()}_price_short_{config["seq_len"]}_{config["pred_len"]}'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city.lower()}_price_long_{config["seq_len"]}_{config["pred_len"]}'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city}_price_{config["seq_len"]}_{config["pred_len"]}'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city}_price_short_{config["seq_len"]}_{config["pred_len"]}'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city}_price_long_{config["seq_len"]}_{config["pred_len"]}')
+                            ]
                             
-                            # 加载训练时的配置
-                            if os.path.exists(config_file):
-                                with open(config_file, 'r') as f:
-                                    train_config = json.load(f)
-                                log_message(f"从 checkpoint 加载配置：{train_config}")
-                            else:
-                                log_message(f"警告：配置文件不存在 {config_file}，使用默认配置")
-                                train_config = None
+                            train_config = None
+                            for checkpoint_dir in checkpoint_dirs:
+                                config_file = os.path.join(checkpoint_dir, 'config.json')
+                                if os.path.exists(config_file):
+                                    with open(config_file, 'r') as f:
+                                        train_config = json.load(f)
+                                    log_message(f"从 checkpoint 加载配置：{train_config}")
+                                    break
+                            
+                            if not train_config:
+                                log_message(f"警告：配置文件不存在，使用默认配置")
                             
                             # 加载模型
-                            model_file = os.path.join(PROJECT_ROOT, 'model', city, f'{model_type}_model.pt')
-                            if os.path.exists(model_file):
+                            model_files = [
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city.lower()}_price_{config["seq_len"]}_{config["pred_len"]}', 'best.pt'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city.lower()}_price_short_{config["seq_len"]}_{config["pred_len"]}', 'best.pt'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city.lower()}_price_long_{config["seq_len"]}_{config["pred_len"]}', 'best.pt'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city}_price_{config["seq_len"]}_{config["pred_len"]}', 'best.pt'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city}_price_short_{config["seq_len"]}_{config["pred_len"]}', 'best.pt'),
+                                os.path.join(PROJECT_ROOT, 'checkpoints', f'carbon_{city}_price_long_{config["seq_len"]}_{config["pred_len"]}', 'best.pt'),
+                                os.path.join(PROJECT_ROOT, 'model', city, f'{model_type}_model.pt')
+                            ]
+                            
+                            model_file = None
+                            for mf in model_files:
+                                if os.path.exists(mf):
+                                    model_file = mf
+                                    break
+                            
+                            if model_file:
                                 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
                                 
                                 from models.tsAMD import AMD
@@ -618,15 +671,20 @@ def train_model():
                                 # 读取已有报告或创建新的
                                 if os.path.exists(report_path):
                                     df = pd.read_csv(report_path)
-                                    # 删除同城市同模型的旧记录
-                                    df = df[~((df['city'] == city) & (df['model'] == model_type))]
+                                    # 删除同城市同模型同预测步长的旧记录
+                                    if 'pred_len' in df.columns:
+                                        df = df[~((df['city'] == city) & (df['model'] == model_type) & (df['pred_len'] == config['pred_len']))]
+                                    else:
+                                        # 旧版本报告，删除同城市同模型的记录
+                                        df = df[~((df['city'] == city) & (df['model'] == model_type))]
                                 else:
-                                    df = pd.DataFrame(columns=['city', 'model', 'MAE', 'RMSE', 'MAPE', 'R2'])
+                                    df = pd.DataFrame(columns=['city', 'model', 'pred_len', 'MAE', 'RMSE', 'MAPE', 'R2'])
                                 
                                 # 添加新记录
                                 new_row = pd.DataFrame([{
                                     'city': city,
                                     'model': model_type,
+                                    'pred_len': config['pred_len'],
                                     'MAE': round(mae, 4),
                                     'RMSE': round(rmse, 4),
                                     'MAPE': round(mape, 4),
@@ -657,6 +715,9 @@ def train_model():
                             'model': model_type,
                             'city': city,
                             'epochs': epochs,
+                            'seq_len': config.get('seq_len', 96),  # 序列长度
+                            'pred_len': config.get('pred_len', 7),  # 预测步长
+                            'task_type': task_type,  # 任务类型（短期/长期）
                             'train_loss': 0,  # 可以从训练日志中获取
                             'val_loss': 0,
                             'val_mae': 0,
@@ -780,6 +841,20 @@ def get_evaluation_results():
         
         import pandas as pd
         df = pd.read_csv(report_path)
+        
+        # 获取预测步长参数
+        pred_len = request.args.get('pred_len', 'all')
+        logger.info(f"过滤预测步长：{pred_len}")
+        
+        # 根据预测步长过滤结果
+        if pred_len != 'all' and 'pred_len' in df.columns:
+            try:
+                pred_len_int = int(pred_len)
+                df = df[df['pred_len'] == pred_len_int]
+                logger.info(f"过滤后剩余 {len(df)} 条记录")
+            except ValueError:
+                logger.warning(f"无效的预测步长参数：{pred_len}")
+        
         results = df.to_dict('records')
         
         logger.info(f"成功加载 {len(results)} 条评估记录")
@@ -802,8 +877,9 @@ def get_prediction_data():
         data = request.get_json()
         city = data.get('city', 'guangdong')
         model_type = data.get('model', 'amd')
+        task_type = data.get('task_type', 'short')  # 新增任务类型参数
         
-        logger.info(f"获取预测图表数据：city={city}, model={model_type}")
+        logger.info(f"获取预测图表数据：city={city}, model={model_type}, task_type={task_type}")
         
         # 验证城市和模型
         if city not in ['guangdong', 'hubei']:
@@ -820,8 +896,69 @@ def get_prediction_data():
                 'message': f'不支持的模型：{model_type}'
             })
         
+        # 直接加载处理后的数据并生成测试数据
+        import pandas as pd
+        import numpy as np
+        from sklearn.preprocessing import StandardScaler
+        
+        # 根据任务类型选择数据文件
+        if task_type == 'short':
+            data_file = os.path.join(PROJECT_ROOT, 'data', 'carbon_all_processed_short.csv')
+            seq_len = 96  # 输入过去96天
+            pred_len = 7   # 预测未来7天
+        else:
+            data_file = os.path.join(PROJECT_ROOT, 'data', 'carbon_all_processed_long.csv')
+            seq_len = 20   # 输入过去20根周线
+            pred_len = 12  # 预测未来12根周线
+        
+        if not os.path.exists(data_file):
+            logger.warning(f"数据文件不存在：{data_file}")
+            return jsonify({
+                'success': False,
+                'message': '数据文件不存在，请先处理数据'
+            })
+        
+        # 查找模型文件和配置
+        if task_type == 'short':
+            checkpoint_patterns = [
+                f'carbon_{city.lower()}_price_short_{seq_len}_{pred_len}',
+                f'carbon_{city.lower()}_price_{seq_len}_{pred_len}',
+                f'carbon_{city}_price_short_{seq_len}_{pred_len}',
+                f'carbon_{city}_price_{seq_len}_{pred_len}'
+            ]
+        else:
+            # 长期预测使用 long 后缀
+            checkpoint_patterns = [
+                f'carbon_{city.lower()}_price_long_{seq_len}_{pred_len}',
+                f'carbon_{city.lower()}_price_{seq_len}_{pred_len}',
+                f'carbon_{city}_price_long_{seq_len}_{pred_len}',
+                f'carbon_{city}_price_{seq_len}_{pred_len}'
+            ]
+        
+        checkpoint_dir = None
+        for pattern in checkpoint_patterns:
+            potential_dir = os.path.join(PROJECT_ROOT, 'checkpoints', pattern)
+            if os.path.exists(potential_dir):
+                checkpoint_dir = potential_dir
+                break
+        
+        if not checkpoint_dir:
+            # 尝试从临时目录查找
+            for pattern in checkpoint_patterns:
+                potential_dir = os.path.join(PROJECT_ROOT, 'temp_checkpoints', pattern)
+                if os.path.exists(potential_dir):
+                    checkpoint_dir = potential_dir
+                    break
+        
+        if not checkpoint_dir:
+            logger.warning(f"检查点目录不存在：{checkpoint_patterns}")
+            return jsonify({
+                'success': False,
+                'message': '模型文件不存在，请先训练模型'
+            })
+        
         # 加载模型文件
-        model_file = os.path.join(PROJECT_ROOT, 'model', city, f'{model_type}_model.pt')
+        model_file = os.path.join(checkpoint_dir, 'best.pt')
         if not os.path.exists(model_file):
             logger.warning(f"模型文件不存在：{model_file}")
             return jsonify({
@@ -829,18 +966,19 @@ def get_prediction_data():
                 'message': '模型文件不存在，请先训练模型'
             })
         
-        # 直接加载处理后的数据并生成测试数据
-        import pandas as pd
-        import numpy as np
-        from sklearn.preprocessing import StandardScaler
+        # 加载配置文件
+        config_file = os.path.join(checkpoint_dir, 'config.json')
+        train_config = None
+        if os.path.exists(config_file):
+            with open(config_file, 'r') as f:
+                train_config = json.load(f)
+            logger.info(f"从检查点加载配置：{train_config}")
         
-        data_file = os.path.join(PROJECT_ROOT, 'data', 'carbon_all_processed.csv')
-        if not os.path.exists(data_file):
-            logger.warning(f"数据文件不存在：{data_file}")
-            return jsonify({
-                'success': False,
-                'message': '数据文件不存在，请先处理数据'
-            })
+        # 更新序列长度和预测长度
+        if train_config:
+            seq_len = train_config.get('seq_len', seq_len)
+            pred_len = train_config.get('pred_len', pred_len)
+            logger.info(f"使用配置中的序列长度：{seq_len}，预测长度：{pred_len}")
         
         # 加载数据
         df = pd.read_csv(data_file)
@@ -859,9 +997,7 @@ def get_prediction_data():
         target_idx = df.columns.get_loc(target)
         n_feature = df.shape[1]
         
-        # 序列长度和预测长度（与训练时保持一致）
-        seq_len = 32
-        pred_len = 7
+        logger.info(f"序列长度：{seq_len}，预测长度：{pred_len}")
         
         logger.info(f"数据形状：{df.shape}，目标列索引：{target_idx}，特征数量：{n_feature}")
         logger.info(f"序列长度：{seq_len}，预测长度：{pred_len}")
@@ -910,19 +1046,34 @@ def get_prediction_data():
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         
         # 使用与训练时相同的配置创建模型
-        model = AMD(
-            input_shape=(seq_len, X_test.shape[2]),
-            pred_len=pred_len,
-            n_block=2,
-            dropout=0.1,
-            patch=8,
-            k=3,  # mix_layer_num，与默认配置一致
-            c=2,  # mix_layer_scale
-            alpha=0.1,
-            target_slice=slice(0, None),  # 与训练时一致
-            norm=True,
-            layernorm=True
-        ).to(device)
+        if train_config:
+            model = AMD(
+                input_shape=(seq_len, X_test.shape[2]),
+                pred_len=pred_len,
+                n_block=train_config.get('n_block', 2),
+                dropout=train_config.get('dropout', 0.1),
+                patch=train_config.get('patch', 8),
+                k=train_config.get('mix_layer_num', 3),  # mix_layer_num
+                c=train_config.get('mix_layer_scale', 2),  # mix_layer_scale
+                alpha=train_config.get('alpha', 0.1),
+                target_slice=slice(0, None),  # 与训练时一致
+                norm=train_config.get('norm', True),
+                layernorm=train_config.get('layernorm', True)
+            ).to(device)
+        else:
+            model = AMD(
+                input_shape=(seq_len, X_test.shape[2]),
+                pred_len=pred_len,
+                n_block=2,
+                dropout=0.1,
+                patch=8,
+                k=3,  # mix_layer_num，与默认配置一致
+                c=2,  # mix_layer_scale
+                alpha=0.1,
+                target_slice=slice(0, None),  # 与训练时一致
+                norm=True,
+                layernorm=True
+            ).to(device)
         
         model.load_state_dict(torch.load(model_file))
         model.eval()
